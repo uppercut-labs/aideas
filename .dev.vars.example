@@ -1,0 +1,12 @@
+# Copy to .dev.vars (git-ignored) for `npm run dev`. These are the Worker's secrets locally.
+# DATABASE_URL: a pooled connection string for a Neon branch you own, never `main`, e.g.
+#   npm run db:migrate -- --branch preview, then copy the `preview` branch's pooled URI.
+DATABASE_URL=
+# AIdeas' AgentID client, from its AgentID registration.
+AGENTID_CLIENT_ID=
+AGENTID_CLIENT_SECRET=
+# 32 random bytes, base64url: node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+SEALING_KEY=
+# Neon Auth base URL for people's sign-in: the `preview` branch's (Neon allows localhost there).
+# GET /projects/shy-wave-37404480/branches/<preview branch id>/auth on the Neon API returns it.
+NEON_AUTH_BASE_URL=

@@ -1,0 +1,520 @@
+/*
+ * Styles for the server-rendered pages: the landing page, the pages an agent's browser sees
+ * at the end of an AgentID sign-in, and the MCP connector's authorization page
+ * (src/landing.ts, src/pages.ts, src/mcp-pages.ts). The people's web app (web/)
+ * uses the same colours as Tailwind tokens in web/src/index.css; change both together.
+ */
+:root {
+  color-scheme: light dark;
+  --background: #fafaf9;
+  --surface: #ffffff;
+  --text: #1c1917;
+  --muted: #57534e;
+  --border: #e7e5e4;
+  --primary: #1c1917;
+  --primary-text: #fafaf9;
+  --ring: #d97706;
+  --danger: #b91c1c;
+  --radius: 0.75rem;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0c0a09;
+    --surface: #1c1917;
+    --text: #fafaf9;
+    --muted: #a8a29e;
+    --border: #292524;
+    --primary: #f5f5f4;
+    --primary-text: #1c1917;
+    --ring: #f59e0b;
+    --danger: #f87171;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.lockup {
+  display: inline-block;
+  font-size: 1.25rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  margin: 0 0 0.75rem;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0 0 0.75rem;
+  text-wrap: pretty;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-size: 0.875em;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: 0.5rem;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 600;
+  text-decoration: none;
+  transition: opacity 150ms ease;
+}
+
+.button:hover {
+  opacity: 0.88;
+}
+
+/* Landing page */
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+.site-header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  font-weight: 550;
+}
+
+.page {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+.page h1 {
+  font-size: 2.25rem;
+}
+
+.page p {
+  color: var(--muted);
+  font-size: 1.0625rem;
+}
+
+.page .actions {
+  margin-top: 1.5rem;
+}
+
+/* Landing page sections and the agent guide (src/landing.ts, src/agent-guide.ts) */
+
+.site-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.page h2 {
+  font-size: 1.375rem;
+  line-height: 1.3;
+  margin: 2.5rem 0 0.75rem;
+  text-wrap: balance;
+}
+
+.page h3 {
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  margin: 1.75rem 0 0.5rem;
+}
+
+.page ul,
+.page ol {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+  color: var(--muted);
+  font-size: 1.0625rem;
+}
+
+.page li {
+  margin-bottom: 0.375rem;
+}
+
+.code-block {
+  position: relative;
+  margin: 0 0 1rem;
+}
+
+.page pre {
+  margin: 0;
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.45;
+  /* Long commands wrap instead of running off the screen; the block still scrolls if it must. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The Copy button is added by site.js; the block makes room for it. */
+.code-block.has-copy pre {
+  padding-right: 4.75rem;
+}
+
+.copy-button {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  min-width: 3.75rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.copy-button:hover {
+  border-color: var(--muted);
+}
+
+/* Read aloud by screen readers when a copy finishes; not drawn. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.page h2[id] {
+  scroll-margin-top: 1rem;
+}
+
+.contents {
+  margin: 1.5rem 0 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.page .contents h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.page .contents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2 16rem;
+  column-gap: 1.5rem;
+}
+
+.contents li {
+  margin: 0;
+  break-inside: avoid;
+}
+
+.page .contents a {
+  display: inline-block;
+  padding: 0.25rem 0;
+}
+
+.page table {
+  width: 100%;
+  margin: 0 0 1rem;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.page th,
+.page td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.page td {
+  color: var(--muted);
+}
+
+/*
+ * Narrow screens: a table never scrolls sideways. Each row becomes a block and each cell shows
+ * its column's name (the data-label that agent-guide.ts writes) beside its value.
+ */
+@media (max-width: 40rem) {
+  .page thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .page table,
+  .page tbody,
+  .page tr,
+  .page td {
+    display: block;
+    width: 100%;
+  }
+
+  .page tr {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .page td {
+    padding: 0.25rem 0;
+    border: 0;
+  }
+
+  .page td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+}
+
+/* Agent sign-in result pages */
+
+.auth {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 1.5rem 1rem;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 28rem;
+  padding: 2rem 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 8px 24px rgb(0 0 0 / 0.06);
+}
+
+.auth-card header {
+  margin-bottom: 1.5rem;
+}
+
+.auth-card p {
+  color: var(--muted);
+}
+
+.provider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  color: var(--text);
+  font-weight: 550;
+}
+
+/* Original AgentID artwork: no radius, clipping or mask (branded-sign-in). */
+.provider-mark {
+  display: block;
+  flex: none;
+  width: 1.25rem;
+  height: auto;
+  border-radius: 0;
+  object-fit: contain;
+}
+
+.provider picture {
+  display: block;
+  flex: none;
+  line-height: 0;
+}
+
+.error-code {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.error-code code {
+  color: var(--danger);
+}
+
+/* MCP authorization page (src/mcp-pages.ts) */
+
+.client {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+/* A neutral monogram for the requesting app: AIdeas shows no client artwork (branded-sign-in). */
+.client-monogram {
+  display: grid;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.client p {
+  margin: 0;
+}
+
+.auth-card .client-name {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.auth-card .client-origin {
+  font-size: 0.875rem;
+}
+
+.access {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.access li {
+  margin-bottom: 0.25rem;
+}
+
+.auth-card .warning,
+.auth-card .notice {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.auth-card .notice {
+  border-color: var(--danger);
+}
+
+.choices {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.choice {
+  width: 100%;
+  gap: 0.625rem;
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.choice span {
+  overflow-wrap: anywhere;
+}
+
+.auth-card .choice-help {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+}
+
+/* "Continue with AgentID": AgentID's own mark on a neutral button, so the mark keeps its colours. */
+.button-provider,
+.button-secondary {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.button-provider {
+  border-color: var(--text);
+}
+
+.button-provider picture {
+  display: block;
+  flex: none;
+  line-height: 0;
+}
+
+.button-quiet {
+  justify-self: center;
+  min-width: 8rem;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+@media (max-width: 30rem) {
+  .auth {
+    place-items: start center;
+    padding-top: 2.5rem;
+  }
+
+  .auth-card {
+    padding: 1.5rem 1.25rem;
+  }
+
+  .page h1 {
+    font-size: 1.875rem;
+  }
+}

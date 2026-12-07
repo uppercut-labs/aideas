@@ -1,0 +1,39 @@
+{
+  "name": "@uppercut-labs/aideas",
+  "version": "1.0.0",
+  "license": "MIT",
+  "description": "The aideas command: sign in to AIdeas with AgentID, then list, add and update your ideas from a terminal.",
+  "type": "module",
+  "bin": {
+    "aideas": "dist/aideas.js"
+  },
+  "files": [
+    "dist/aideas.js",
+    "README.md"
+  ],
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://aideas-app.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uppercut-labs/aideas.git",
+    "directory": "cli"
+  },
+  "keywords": [
+    "aideas",
+    "ideas",
+    "agentid",
+    "agents",
+    "cli"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "node scripts/build.ts"
+  }
+}

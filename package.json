@@ -1,0 +1,67 @@
+{
+  "name": "aideas",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "AIdeas: a person's ideas, kept up to date by any of their agents signed in with AgentID.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run test:cli-pack",
+    "typecheck": "tsc -p tsconfig.json && tsc -b web",
+    "lint": "biome check --error-on-warnings .",
+    "fix": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.ts",
+    "build": "node scripts/build.ts",
+    "postinstall": "npm ci --prefix web --no-audit --no-fund",
+    "build:cli": "node cli/scripts/build.ts",
+    "test:cli-pack": "node cli/scripts/pack-test.ts",
+    "e2e:cli-login": "node --env-file-if-exists=.env.local cli/scripts/login-e2e.ts",
+    "dev": "node scripts/dev.ts",
+    "types": "wrangler types --env-interface CloudflareBindings src/worker-configuration.d.ts",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
+    "db:check": "node --env-file-if-exists=.env.local scripts/db-check.ts",
+    "deploy:preview": "node scripts/deploy-preview.ts",
+    "e2e:agent-login": "node --env-file-if-exists=.env.local scripts/agent-login-e2e.ts",
+    "e2e:mcp": "node --env-file-if-exists=.env.local scripts/mcp-e2e.ts",
+    "e2e:agents": "node --env-file-if-exists=.env.local scripts/agents-e2e.ts",
+    "e2e:report": "node scripts/e2e-report.ts",
+    "check:agent-guide": "node scripts/check-agent-guide.ts",
+    "export:public": "node scripts/public-export.ts",
+    "release": "node scripts/release.ts",
+    "agentid:doctor": "node --env-file-if-exists=.env.local scripts/agentid-doctor.ts",
+    "logs": "node scripts/wrangler.ts pages deployment tail --project-name aideas-app --environment production --format pretty",
+    "logs:preview": "node scripts/wrangler.ts pages deployment tail --project-name aideas-app --environment preview --format pretty"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@neon/auth": "0.8.2",
+    "@neondatabase/serverless": "1.2.2",
+    "@uppercut-labs/agent-ready-site": "1.0.1",
+    "@uppercut-labs/fixed-window-limit": "1.0.0",
+    "@uppercut-labs/read-body-with-size-limit": "1.0.0",
+    "@uppercut-labs/security-headers": "1.0.0",
+    "hono": "4.13.23",
+    "jose": "6.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
+  }
+}

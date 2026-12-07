@@ -1,0 +1,35 @@
+// Cloudflare Pages project "aideas-app" (ADR-005, ADR-013).
+// The app is one Worker in Pages advanced mode: `npm run build` writes dist/_worker.js.
+// Secrets are never in this file: see AGENTS.md, "Secrets and environments".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aideas-app",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-01",
+  // global_fetch_strictly_public: the MCP connector's OAuth server fetches Client ID Metadata
+  // Documents, and this flag keeps those fetches on the public internet (AID-005).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Top level: local development (`npm run dev`). Wrangler simulates KV locally, so the id only
+  // names the local store.
+  "vars": {
+    "APP_ENV": "development"
+  },
+  // OAUTH_KV: the MCP connector's OAuth clients, grants and tokens (@cloudflare/workers-oauth-provider).
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "3594ab982bf04fa690430c3861469e35" }],
+  "env": {
+    "preview": {
+      "vars": {
+        "APP_ENV": "preview"
+      },
+      // KV namespace "aideas-oauth-grants-preview".
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "3594ab982bf04fa690430c3861469e35" }]
+    },
+    "production": {
+      "vars": {
+        "APP_ENV": "production"
+      },
+      // KV namespace "aideas-oauth-grants".
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "71097d546bda4e5f8b6fa892730a2712" }]
+    }
+  }
+}
