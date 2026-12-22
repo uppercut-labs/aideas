@@ -2,7 +2,13 @@ import { mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type Chromium, lockProfile, openChromium, ProfileInUseError } from "../src/browser.ts";
+import {
+  type Chromium,
+  lockProfile,
+  openChromium,
+  ProfileInUseError,
+  signInReviewFrom,
+} from "../src/browser.ts";
 import {
   browserProfileDir,
   browserProfileRoot,
@@ -203,5 +209,53 @@ describe("browserProfileDir", () => {
     expect(profileFolderName("a\\b:c@d.to")).toBe("a_b_c@d.to");
     expect(profileFolderName("  ")).toBe("_");
     expect(profileFolderName("x".repeat(300))).toHaveLength(100);
+  });
+});
+
+describe("signInReviewFrom", () => {
+  it("reads the inbox and the return address from AgentID's sign-in review (AID-008)", () => {
+    // The page's visible text as headless Chromium read it on 2026-12-07.
+    const text = [
+      "AGENTID",
+      "A",
+      "AIDEAS",
+      "SIGN IN TO AIDEAS",
+      "",
+      "Browser authenticated. Sign-in review is required.",
+      "",
+      "CONTINUE AS",
+      "agent@agentmail.to",
+      "",
+      "The information this application requests changed since your last sign-in.",
+      "",
+      "AIDEAS WILL RECEIVE",
+      "",
+      "?",
+      "Agent name & email",
+      "Owner name & email",
+      "SIGN IN",
+      "CANCEL",
+      "",
+      "Returns to https://aideas-app.pages.dev/auth/agentid/callback",
+      "",
+      "PRIVACY POLICY",
+      "TERMS OF SERVICE",
+    ].join("\n");
+    expect(signInReviewFrom(text)).toEqual({
+      continueAs: "agent@agentmail.to",
+      returnsTo: "https://aideas-app.pages.dev/auth/agentid/callback",
+    });
+  });
+
+  it("finds no review on AgentID's waiting page or a page without one", () => {
+    expect(signInReviewFrom("AGENTID\nSigning you in\nWaiting for approval")).toBeNull();
+    expect(signInReviewFrom("")).toBeNull();
+  });
+
+  it("names nothing it can't read, so the review is refused rather than guessed", () => {
+    expect(signInReviewFrom("Sign-in review is required.\nSIGN IN\nCANCEL")).toEqual({
+      continueAs: null,
+      returnsTo: null,
+    });
   });
 });

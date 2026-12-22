@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { OpenBrowser } from "../src/browser.ts";
+import { type OpenBrowser, signInReviewFrom } from "../src/browser.ts";
 import { type Io, main } from "../src/main.ts";
 import type { RunProgram, RunResult } from "../src/process.ts";
 import type { Fake } from "./fake-aideas.ts";
@@ -52,59 +52,91 @@ export function fakeAgentMail(
 
 /**
  * A stand-in for the headless browser, driven by fetch: it follows redirects with a cookie jar,
- * exposes the waiting page's meta tag, and, like AgentID's page script, continues the sign-in
- * once it is approved.
+ * exposes the waiting page's meta tag and AgentID's sign-in review, and, like AgentID's page
+ * script, keeps continuing the sign-in by itself while it is on the waiting page, so it leaves
+ * for AIdeas' callback as soon as AgentID lets it (approved, remembered or reviewed).
  */
 export function fakeBrowser(): OpenBrowser {
   return async () => {
     let current = "about:blank";
     let html = "";
+    let closed = false;
     const cookies = new Map<string, string>();
+    const cookieHeader = () => [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+    const request = async (url: URL, init: RequestInit = {}) => {
+      const cookie = cookieHeader();
+      const response = await fetch(url, {
+        ...init,
+        redirect: "manual",
+        headers: cookie === "" ? {} : { Cookie: cookie },
+      });
+      for (const line of response.headers.getSetCookie()) {
+        const [pair = ""] = line.split(";");
+        const equals = pair.indexOf("=");
+        cookies.set(pair.slice(0, equals), pair.slice(equals + 1));
+      }
+      return response;
+    };
     const navigate = async (target: string) => {
       let url = new URL(target);
       for (let hop = 0; hop < 10; hop++) {
-        const cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
-        const response = await fetch(url, {
-          redirect: "manual",
-          headers: cookie === "" ? {} : { Cookie: cookie },
-        });
-        for (const line of response.headers.getSetCookie()) {
-          const [pair = ""] = line.split(";");
-          const equals = pair.indexOf("=");
-          cookies.set(pair.slice(0, equals), pair.slice(equals + 1));
-        }
+        const response = await request(url);
         const location = response.headers.get("Location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
           await response.body?.cancel();
           url = new URL(location, url);
           continue;
         }
-        current = url.href;
         html = await response.text();
+        current = url.href;
         return;
       }
       throw new Error("Too many redirects.");
     };
+    // AgentID's page script: from the waiting page, continue until AgentID sends the page on.
+    const pageScript = async () => {
+      while (!closed) {
+        const waiting = new URL(current);
+        if (waiting.pathname === "/v0/authorize/wait") {
+          await navigate(new URL(`/v0/authorize/continue${waiting.search}`, waiting).href);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    };
+    const text = () => html.replace(/<[^>]+>/g, "\n");
     return {
-      goto: navigate,
+      goto: async (target) => {
+        await navigate(target);
+        void pageScript();
+      },
       url: () => current,
       sessionAction: async () =>
         /<meta name="agentid-session-action" content='([^']*)'>/.exec(html)?.[1] ?? null,
+      signInReview: async () =>
+        html.includes("<button>Sign in</button>") ? signInReviewFrom(text()) : null,
+      confirmSignInReview: async () => {
+        const waiting = new URL(current);
+        const response = await request(
+          new URL(`/v0/authorize/decision${waiting.search}`, waiting),
+          {
+            method: "POST",
+          },
+        );
+        await response.body?.cancel();
+      },
       waitForUrl: async (test, timeoutMs) => {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
           if (test(new URL(current))) {
             return;
           }
-          const waiting = new URL(current);
-          if (waiting.pathname === "/v0/authorize/wait") {
-            await navigate(new URL(`/v0/authorize/continue${waiting.search}`, waiting).href);
-          }
-          await new Promise((resolve) => setTimeout(resolve, 10));
+          await new Promise((resolve) => setTimeout(resolve, 5));
         }
         throw new Error(`Timed out waiting at ${current}`);
       },
-      close: async () => {},
+      close: async () => {
+        closed = true;
+      },
     };
   };
 }

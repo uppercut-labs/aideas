@@ -53,6 +53,11 @@ function central(iso: string): string {
   });
 }
 
+/** Step details name times as ISO strings in UTC; the owner reads US Central. */
+function centralTimes(text: string): string {
+  return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, (iso) => central(iso));
+}
+
 function badge(status: Section["status"]): string {
   const label = { passed: "Passed", failed: "Failed", pending: "Pending" }[status];
   return `<span class="badge ${status}">${label}</span>`;
@@ -112,7 +117,7 @@ function suiteSection(results: SuiteResults): string {
         step.agent,
         step.step,
         seconds(step.ms),
-        step.detail.length > 160 ? `${step.detail.slice(0, 160)}...` : step.detail,
+        centralTimes(step.detail.length > 160 ? `${step.detail.slice(0, 160)}...` : step.detail),
       ]),
     ),
   );

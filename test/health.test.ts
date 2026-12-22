@@ -9,7 +9,7 @@ describe("GET /health", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/^application\/json/);
     expect(await response.json()).toEqual({ ok: true, version: VERSION });
-    expect(VERSION).toBe("1.0.0");
+    expect(VERSION).toBe("1.0.1");
   });
 
   it("is never cached", async () => {

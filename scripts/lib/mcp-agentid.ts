@@ -7,8 +7,10 @@
  *      name, and starts an authorization with PKCE S256.
  *   2. A headless Chromium (with the inbox's kept profile, scripts/lib/signin-browser.ts) opens
  *      the authorization page, checks it names the client, presses
- *      "Continue with AgentID", reads the auth_token from AgentID's waiting page (only on exactly
- *      https://auth.agentid.com) and approves it with `agentmail inboxes authorize` for the inbox.
+ *      "Continue with AgentID", and finishes at AgentID with the CLI's own step (scripts/lib/
+ *      signin-browser.ts, `finishSignIn`): the auth_token from AgentID's waiting page (only on
+ *      exactly https://auth.agentid.com) approved with `agentmail inboxes authorize`, a remembered
+ *      approval, or AgentID's sign-in review accepted as the inbox.
  *   3. AIdeas' callback sends the browser to the client's loopback redirect URI, where the code is
  *      caught; the client exchanges it and connects again, signed in.
  *
@@ -28,8 +30,7 @@ import {
   StreamableHTTPClientTransport,
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
-import type { Page } from "playwright-core";
-import { openSignInPage } from "./signin-browser.ts";
+import { finishSignIn, openSignInPage } from "./signin-browser.ts";
 
 export const AGENTID_ORIGIN = "https://auth.agentid.com";
 
@@ -71,20 +72,6 @@ export function approveAtAgentId(inbox: string, authToken: string): void {
   }
 }
 
-/** Reads the auth token AgentID's waiting page renders, only while the page is on AgentID. */
-export async function readAuthToken(page: Page): Promise<string | undefined> {
-  for (let attempt = 0; attempt < 60; attempt++) {
-    if (new URL(page.url()).origin === AGENTID_ORIGIN) {
-      const match = /"auth_token":"([A-Za-z0-9_-]+)"/.exec(await page.content());
-      if (match?.[1] !== undefined) {
-        return match[1];
-      }
-    }
-    await page.waitForTimeout(500);
-  }
-  return undefined;
-}
-
 /** A loopback redirect URI that catches one authorization response. */
 async function loopbackCallback(): Promise<{
   redirectUrl: string;
@@ -122,14 +109,6 @@ async function signInWithAgentId(
   const browser = await openSignInPage(inbox);
   try {
     const { page } = browser;
-    let limited = "";
-    page.on("response", (response) => {
-      const url = new URL(response.url());
-      if (response.status() === 429 && url.origin === AGENTID_ORIGIN) {
-        const after = response.headers()["retry-after"];
-        limited = `AgentID answered 429 on ${url.pathname}${after === undefined ? "" : ` (Retry-After ${after} s, until ${new Date(Date.now() + Number(after) * 1000).toISOString()})`}`;
-      }
-    });
     await page.goto(authorizationUrl.toString());
     const heading = (await page.locator("h1").textContent()) ?? "";
     check(
@@ -145,24 +124,14 @@ async function signInWithAgentId(
     await page.waitForURL((url) => url.origin === AGENTID_ORIGIN || atClient(url), {
       timeout: 30_000,
     });
-    if (atClient(new URL(page.url()))) {
-      // The kept profile (ADR-018): AgentID remembered this browser's approval.
-      console.info("ok   AgentID remembered this browser's approval; no new enrollment");
-      return;
-    }
-    const token = await readAuthToken(page);
-    check(token !== undefined, "AgentID's waiting page shows an auth token");
-    approveAtAgentId(inbox, token);
-    console.info("ok   agentmail inboxes authorize approved the sign-in");
-    await page
-      .waitForURL((url) => url.hostname === "127.0.0.1", { timeout: 120_000 })
-      .catch((error: unknown) => {
-        throw new Error(
-          limited === ""
-            ? `AgentID did not send the approved sign-in back: ${String(error).split("\n")[0]}`
-            : `${limited}: it limits new browser sign-ins for an inbox`,
-        );
-      });
+    // The CLI's step: a remembered approval (ADR-018), the waiting page's auth token approved by
+    // agentmail, or AgentID's sign-in review accepted as the inbox.
+    await finishSignIn(browser.signIn, {
+      aideasOrigin: authorizationUrl.origin,
+      inbox,
+      done: atClient,
+      authorize: approveAtAgentId,
+    });
   } finally {
     await browser.close();
   }

@@ -1,6 +1,6 @@
 {
   "name": "aideas-web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "The AIdeas web app for people: the idea list, idea pages and the Agents page. Built into ../dist/app.",
   "type": "module",

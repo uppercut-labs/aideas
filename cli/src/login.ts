@@ -5,14 +5,16 @@
  * 2. Headless, when an AgentMail inbox, the `agentmail` CLI and AGENTMAIL_API_KEY are all at hand:
  *    a headless browser (browser.ts) opens the link, the auth token is read from AgentID's
  *    sign-in action on exactly https://auth.agentid.com, and `agentmail inboxes authorize`
- *    approves it; the page then returns to AIdeas' callback by itself.
+ *    approves it; the page then returns to AIdeas' callback by itself. When AgentID remembers the
+ *    kept profile's approval (ADR-018) the page returns by itself with nothing to approve, and
+ *    when AgentID asks to review the sign-in again the browser accepts it as the agent.
  *    Otherwise, or when no headless browser can start, it prints the link for a person (or the
  *    agent's own browser) to open.
  * 3. It polls until the login completes, then hands the agent key back to be stored.
  */
 import type { Api, PollResult } from "./api.ts";
 import { ApiError } from "./api.ts";
-import type { OpenBrowser } from "./browser.ts";
+import type { OpenBrowser, SignInPage, SignInReview } from "./browser.ts";
 import { ProgramMissingError, type RunProgram } from "./process.ts";
 
 export const AGENTID_ORIGIN = "https://auth.agentid.com";
@@ -88,20 +90,177 @@ function authTokenFrom(action: string): string | undefined {
   return typeof token === "string" && AUTH_TOKEN.test(token) ? token : undefined;
 }
 
+/** How a headless sign-in finished. */
+export type HeadlessOutcome =
+  /** `agentmail inboxes authorize` approved AgentID's waiting sign-in. */
+  | "approved"
+  /** AgentID remembered this browser's approval (the kept profile, ADR-018); nothing to approve. */
+  | "remembered"
+  /** AgentID asked to review the sign-in again, and the browser accepted it as the agent. */
+  | "reviewed";
+
+export interface AtAgentIdOptions {
+  /** AgentID's origin: the auth token and the review are read only on exactly this origin. */
+  agentIdOrigin: string;
+  /** AIdeas' origin: a sign-in review is accepted only when it returns to its AgentID callback. */
+  aideasOrigin: string;
+  inbox: string;
+  /** The page has left AgentID for where the sign-in returns (AIdeas' callback, or past it). */
+  done: (url: URL) => boolean;
+  authorize: Authorize;
+  sleep?: (ms: number) => Promise<void>;
+  /** The clock, for the time a rate limit ends. */
+  now?: () => number;
+}
+
 /**
- * Drives one agent login through AgentID in a headless browser, approving it for `inbox` with
- * `agentmail inboxes authorize`. The auth token is read only while the page is on exactly
- * AgentID's origin; the browser's own page script then finishes the sign-in and returns to
- * AIdeas' callback, which completes the login on the server.
+ * Why AgentID's sign-in review can't be accepted for `inbox`, or null when it can: it must sign
+ * in as `inbox` and return to AIdeas' AgentID callback on `aideasOrigin`.
+ */
+export function reviewProblem(
+  review: SignInReview,
+  inbox: string,
+  aideasOrigin: string,
+): string | null {
+  if (review.continueAs === null || review.continueAs.toLowerCase() !== inbox.toLowerCase()) {
+    return `it signs in as ${review.continueAs ?? "an unnamed inbox"}, not ${inbox}`;
+  }
+  let returnsTo: URL | undefined;
+  try {
+    returnsTo = review.returnsTo === null ? undefined : new URL(review.returnsTo);
+  } catch (error) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+  }
+  if (
+    returnsTo === undefined ||
+    returnsTo.origin !== aideasOrigin ||
+    returnsTo.pathname !== CALLBACK_PATH
+  ) {
+    return `it returns to ${review.returnsTo ?? "an unnamed address"}, not ${aideasOrigin}${CALLBACK_PATH}`;
+  }
+  return null;
+}
+
+/** Reads the page's state, treating a read that lands mid-navigation as nothing yet. */
+async function settled<T>(read: (() => Promise<T>) | undefined): Promise<T | null> {
+  if (read === undefined) {
+    return null;
+  }
+  try {
+    return await read();
+  } catch {
+    // Playwright can't read a page that is navigating away; the next attempt reads the new one.
+    return null;
+  }
+}
+
+/**
+ * Finishes an agent login on a page that has reached AgentID (or already left it). Each half
+ * second it looks at the page, only while it is on exactly AgentID's origin:
+ *
+ * - The page reached `done`: AgentID remembered the kept profile's approval, either at once or
+ *   after loading its own page first (ADR-018). Nothing to approve.
+ * - AgentID's waiting page shows a sign-in action with an auth token: `authorize` approves it for
+ *   `inbox`, and the page's own script returns to AIdeas.
+ * - AgentID asks to review the sign-in ("the information this application requests changed since
+ *   your last sign-in"): the browser is already authenticated as the agent, and pressing Sign in
+ *   is the same consent `agentmail inboxes authorize` gives with `accept_disclosure: true`. It is
+ *   pressed only when the review signs in as `inbox` and returns to AIdeas' AgentID callback;
+ *   otherwise this fails at once, naming why.
+ */
+export async function completeAtAgentId(
+  page: SignInPage,
+  options: AtAgentIdOptions,
+): Promise<HeadlessOutcome> {
+  const { agentIdOrigin, inbox, done } = options;
+  const sleep = options.sleep ?? wait;
+  let token: string | undefined;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const url = new URL(page.url());
+    if (done(url)) {
+      return "remembered";
+    }
+    if (url.origin === agentIdOrigin) {
+      const action = await settled(() => page.sessionAction());
+      token = action === null ? undefined : authTokenFrom(action);
+      if (token !== undefined) {
+        break;
+      }
+      const review = await settled(page.signInReview?.bind(page));
+      if (review !== null) {
+        return await acceptReview(page, review, options);
+      }
+    }
+    await sleep(500);
+  }
+  if (done(new URL(page.url()))) {
+    return "remembered";
+  }
+  if (token === undefined || new URL(page.url()).origin !== agentIdOrigin) {
+    throw new LoginError(
+      "sign_in_failed",
+      "AgentID's waiting page did not show a sign-in action with an auth token.",
+    );
+  }
+  await options.authorize(inbox, token);
+  await page.waitForUrl(done, 120_000).catch((error: unknown) => {
+    const limited = page.rateLimited?.() ?? null;
+    if (limited !== null) {
+      const until =
+        limited.retryAfterSeconds === null
+          ? "later"
+          : `after ${new Date((options.now?.() ?? Date.now()) + limited.retryAfterSeconds * 1000).toISOString()}`;
+      throw new LoginError(
+        "sign_in_failed",
+        `AgentID approved the sign-in but refused this browser with 429 on ${limited.path} (it limits new browser sign-ins for an inbox). Try again ${until}.`,
+      );
+    }
+    throw new LoginError(
+      "sign_in_failed",
+      `AgentID did not send the approved sign-in back to AIdeas (${reason(error)}).`,
+    );
+  });
+  return "approved";
+}
+
+/** Accepts AgentID's sign-in review as the agent, or fails at once when it can't (see above). */
+async function acceptReview(
+  page: SignInPage,
+  review: SignInReview,
+  options: AtAgentIdOptions,
+): Promise<HeadlessOutcome> {
+  const problem = reviewProblem(review, options.inbox, options.aideasOrigin);
+  if (problem !== null || page.confirmSignInReview === undefined) {
+    throw new LoginError(
+      "sign_in_review",
+      `AgentID asks to review this sign-in before it continues, and it can't be accepted headlessly (${problem ?? "this browser can't press its Sign in button"}).`,
+    );
+  }
+  await page.confirmSignInReview();
+  await page.waitForUrl(options.done, 60_000).catch((error: unknown) => {
+    throw new LoginError(
+      "sign_in_review",
+      `AgentID did not return to AIdeas after its sign-in review was accepted (${reason(error)}).`,
+    );
+  });
+  return "reviewed";
+}
+
+/**
+ * Drives one agent login through AgentID in a headless browser (see `completeAtAgentId`),
+ * approving it for `inbox` with `agentmail inboxes authorize` when AgentID asks for approval. The
+ * browser's own page script then returns to AIdeas' callback, which completes the login on the
+ * server.
  */
 export async function approveHeadless(
   loginUrl: string,
   aideasOrigin: string,
   inbox: string,
   deps: HeadlessDeps,
-): Promise<void> {
+): Promise<HeadlessOutcome> {
   const agentId = deps.agentIdOrigin ?? AGENTID_ORIGIN;
-  const sleep = deps.sleep ?? wait;
   const isCallback = (url: URL) => url.origin === aideasOrigin && url.pathname === CALLBACK_PATH;
   if (new URL(loginUrl).origin !== aideasOrigin) {
     throw new LoginError("unexpected_redirect", `The sign-in link is not on ${aideasOrigin}.`);
@@ -122,43 +281,14 @@ export async function approveHeadless(
           `The sign-in link did not lead to AgentID (${reason(error)}).`,
         );
       });
-    if (isCallback(new URL(page.url()))) {
-      // AgentID remembered an earlier approval in this browser's kept profile.
-      return;
-    }
-    let token: string | undefined;
-    for (let attempt = 0; attempt < 60 && token === undefined; attempt++) {
-      if (new URL(page.url()).origin === agentId) {
-        const action = await page.sessionAction();
-        token = action === null ? undefined : authTokenFrom(action);
-      }
-      if (token === undefined) {
-        await sleep(500);
-      }
-    }
-    if (token === undefined || new URL(page.url()).origin !== agentId) {
-      throw new LoginError(
-        "sign_in_failed",
-        "AgentID's waiting page did not show a sign-in action with an auth token.",
-      );
-    }
-    await deps.authorize(inbox, token);
-    await page.waitForUrl(isCallback, 120_000).catch((error: unknown) => {
-      const limited = page.rateLimited?.() ?? null;
-      if (limited !== null) {
-        const until =
-          limited.retryAfterSeconds === null
-            ? "later"
-            : `after ${new Date((deps.now?.() ?? Date.now()) + limited.retryAfterSeconds * 1000).toISOString()}`;
-        throw new LoginError(
-          "sign_in_failed",
-          `AgentID approved the sign-in but refused this browser with 429 on ${limited.path} (it limits new browser sign-ins for an inbox). Try again ${until}.`,
-        );
-      }
-      throw new LoginError(
-        "sign_in_failed",
-        `AgentID did not send the approved sign-in back to AIdeas (${reason(error)}).`,
-      );
+    return await completeAtAgentId(page, {
+      agentIdOrigin: agentId,
+      aideasOrigin,
+      inbox,
+      done: isCallback,
+      authorize: deps.authorize,
+      ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
+      ...(deps.now === undefined ? {} : { now: deps.now }),
     });
   } finally {
     await page.close();

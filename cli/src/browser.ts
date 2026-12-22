@@ -14,7 +14,7 @@
  */
 import { chmod, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BrowserContext, BrowserType } from "playwright-core";
+import type { BrowserContext, BrowserType, Page } from "playwright-core";
 
 /** AgentID refusing the browser with 429 (it limits new browser sign-ins per inbox). */
 export interface RateLimited {
@@ -24,12 +24,39 @@ export interface RateLimited {
   retryAfterSeconds: number | null;
 }
 
+/**
+ * AgentID's sign-in review: a browser already authenticated as the agent is asked to confirm the
+ * sign-in again ("The information this application requests changed since your last sign-in",
+ * with Sign in and Cancel), and the page shows no auth token.
+ */
+export interface SignInReview {
+  /** The inbox under "Continue as", or null when the page names none. */
+  continueAs: string | null;
+  /** The address after "Returns to", or null when the page names none. */
+  returnsTo: string | null;
+}
+
+/** Reads AgentID's sign-in review from the page's visible text, or null when it isn't one. */
+export function signInReviewFrom(text: string): SignInReview | null {
+  if (!/sign-in review is required|continue as/i.test(text)) {
+    return null;
+  }
+  return {
+    continueAs: /continue as\s+([^\s@]+@[^\s@]+)/i.exec(text)?.[1] ?? null,
+    returnsTo: /returns to\s+(https?:\/\/\S+)/i.exec(text)?.[1] ?? null,
+  };
+}
+
 export interface SignInPage {
   goto(url: string): Promise<void>;
   /** The page's current URL. */
   url(): string;
   /** The `content` of `<meta name="agentid-session-action">`, or null while it isn't there. */
   sessionAction(): Promise<string | null>;
+  /** AgentID's sign-in review, when the page shows one with its Sign in button, else null. */
+  signInReview?(): Promise<SignInReview | null>;
+  /** Presses the sign-in review's Sign in button. */
+  confirmSignInReview?(): Promise<void>;
   /** Waits until the page's URL satisfies `test`; rejects after `timeoutMs`. */
   waitForUrl(test: (url: URL) => boolean, timeoutMs: number): Promise<void>;
   /** The last 429 AgentID sent this page, if any. */
@@ -129,6 +156,59 @@ async function startContext(
   }
 }
 
+/** AgentID's Sign in button on its sign-in review. */
+function reviewButton(page: Page) {
+  return page.getByRole("button", { name: /^\s*sign in\s*$/i });
+}
+
+/**
+ * A `SignInPage` on a Playwright page: what the CLI drives, and what the real sign-in checks
+ * (scripts/lib/signin-browser.ts) drive with the same steps. Records AgentID's 429 answers.
+ */
+export function signInPageFor(
+  page: Page,
+  close: () => Promise<void>,
+  profileDir: string | null = null,
+): SignInPage {
+  let limited: RateLimited | null = null;
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (response.status() === 429 && url.origin === AGENTID) {
+      const retryAfter = Number.parseInt(response.headers()["retry-after"] ?? "", 10);
+      limited = {
+        path: url.pathname,
+        retryAfterSeconds: Number.isFinite(retryAfter) ? retryAfter : null,
+      };
+    }
+  });
+  return {
+    rateLimited: () => limited,
+    profileDir: () => profileDir,
+    goto: async (url) => {
+      await page.goto(url);
+    },
+    url: () => page.url(),
+    sessionAction: async () => {
+      const meta = page.locator('meta[name="agentid-session-action"]');
+      return (await meta.count()) === 0 ? null : await meta.first().getAttribute("content");
+    },
+    signInReview: async () => {
+      if ((await reviewButton(page).count()) !== 1) {
+        return null;
+      }
+      // biome-ignore lint/performance/useDomNodeTextContent: the review is read from its rendered lines; textContent runs "Continue as" into the inbox.
+      return signInReviewFrom(await page.locator("body").innerText());
+    },
+    confirmSignInReview: async () => {
+      await reviewButton(page).click({ timeout: 10_000 });
+    },
+    waitForUrl: async (test, timeoutMs) => {
+      await page.waitForURL(test, { timeout: timeoutMs, waitUntil: "commit" });
+    },
+    close,
+  };
+}
+
 /** A headless browser on `chromium`; `openPlaywright` uses Playwright's. */
 export function openChromium(chromium: Chromium): OpenBrowser {
   return async (options = {}) => {
@@ -154,33 +234,7 @@ export function openChromium(chromium: Chromium): OpenBrowser {
           await close();
           throw error;
         }
-        let limited: RateLimited | null = null;
-        page.on("response", (response) => {
-          const url = new URL(response.url());
-          if (response.status() === 429 && url.origin === AGENTID) {
-            const retryAfter = Number.parseInt(response.headers()["retry-after"] ?? "", 10);
-            limited = {
-              path: url.pathname,
-              retryAfterSeconds: Number.isFinite(retryAfter) ? retryAfter : null,
-            };
-          }
-        });
-        return {
-          rateLimited: () => limited,
-          profileDir: () => profileDir ?? null,
-          goto: async (url) => {
-            await page.goto(url);
-          },
-          url: () => page.url(),
-          sessionAction: async () => {
-            const meta = page.locator('meta[name="agentid-session-action"]');
-            return (await meta.count()) === 0 ? null : await meta.first().getAttribute("content");
-          },
-          waitForUrl: async (test, timeoutMs) => {
-            await page.waitForURL(test, { timeout: timeoutMs, waitUntil: "commit" });
-          },
-          close,
-        };
+        return signInPageFor(page, close, profileDir ?? null);
       }
     }
     return {

@@ -4,7 +4,10 @@
  * The AIdeas side answers the routes the CLI uses (agent login, poll, ideas, /agent.md) with the
  * production shapes from SPEC section 6. The AgentID side mimics the parts of
  * https://auth.agentid.com the headless login touches: authorize -> waiting page (with a
- * transaction cookie) -> continue -> AIdeas' callback once the sign-in is approved.
+ * transaction cookie) -> continue -> AIdeas' callback once the sign-in is approved. With
+ * `remembered`, AgentID remembers the browser's approval: its waiting page shows no auth token and
+ * continues straight to the callback. With `review`, it asks to review the sign-in instead
+ * (Sign in and Cancel, no auth token) until the browser posts its decision.
  *
  * With `agentId: false`, opening the sign-in link completes the login at once, as if a person
  * had signed in in a browser.
@@ -63,6 +66,10 @@ export interface FakeOptions {
   failWith?: "owner_email_missing" | "agent_cut_off";
   /** Answer GET /agent.md with 404, as before the agent guide exists. */
   noGuide?: boolean;
+  /** AgentID remembers the browser's approval: no auth token, straight on to the callback. */
+  remembered?: boolean;
+  /** AgentID asks to review the sign-in, as `continueAs`, returning to `returnsTo`. */
+  review?: { continueAs: string; returnsTo?: string };
 }
 
 export interface Fake {
@@ -124,6 +131,8 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
   const requests: RequestRecord[] = [];
   // AgentID side: jti -> { state, approved, cookie }
   const transactions = new Map<string, { state: string; approved: boolean; cookie: string }>();
+  const authorized = (jti: string, transaction: { cookie: string }, cookie: string | undefined) =>
+    cookie === `__Host-agentid_tx_${jti}=${transaction.cookie}`;
   let origin = "";
   let agentIdOrigin: string | undefined;
 
@@ -364,7 +373,11 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
     if (url.pathname === "/v0/authorize") {
       const id = token(16);
       const cookie = token(24);
-      transactions.set(id, { state: url.searchParams.get("state") ?? "", approved: false, cookie });
+      transactions.set(id, {
+        state: url.searchParams.get("state") ?? "",
+        approved: options.remembered === true,
+        cookie,
+      });
       response.writeHead(303, {
         Location: `/v0/authorize/wait?jti=${id}`,
         "Set-Cookie": `__Host-agentid_tx_${id}=${cookie}; Max-Age=300; Path=/; Secure; HttpOnly; SameSite=Lax`,
@@ -373,16 +386,47 @@ export async function startFake(options: FakeOptions = {}): Promise<Fake> {
       return;
     }
     if (url.pathname === "/v0/authorize/wait" && transaction !== undefined) {
+      response.writeHead(200, { "Content-Type": "text/html" });
+      if (transaction.approved) {
+        // Remembered, or reviewed: the page script continues with nothing to show.
+        response.end("<h1>Signing you in</h1>");
+        return;
+      }
+      if (options.review !== undefined) {
+        const returnsTo = options.review.returnsTo ?? `${origin}/auth/agentid/callback`;
+        response.end(
+          [
+            "<h1>Sign in to AIdeas</h1>",
+            "<p>Browser authenticated. Sign-in review is required.</p>",
+            `<p>Continue as</p><p>${options.review.continueAs}</p>`,
+            "<p>The information this application requests changed since your last sign-in.</p>",
+            "<button>Sign in</button><button>Cancel</button>",
+            `<p>Returns to ${returnsTo}</p>`,
+          ].join("\n"),
+        );
+        return;
+      }
       // AgentID publishes the sign-in action for agents in a meta tag on the waiting page.
       const action = JSON.stringify({ type: "agentid_session_required", auth_token: jti });
-      response.writeHead(200, { "Content-Type": "text/html" });
       response.end(
         `<meta name="agentid-session-action" content='${action}'><h1>Signing you in</h1>`,
       );
       return;
     }
+    if (
+      url.pathname === "/v0/authorize/decision" &&
+      request.method === "POST" &&
+      transaction !== undefined &&
+      options.review !== undefined
+    ) {
+      // The review's Sign in button.
+      transaction.approved = authorized(jti, transaction, request.headers.cookie);
+      response.writeHead(transaction.approved ? 200 : 400, { "Content-Type": "text/html" });
+      response.end();
+      return;
+    }
     if (url.pathname === "/v0/authorize/continue" && transaction !== undefined) {
-      if (request.headers.cookie !== `__Host-agentid_tx_${jti}=${transaction.cookie}`) {
+      if (!authorized(jti, transaction, request.headers.cookie)) {
         response.writeHead(400, { "Content-Type": "text/html" });
         response.end("<h1>Missing transaction cookie</h1>");
         return;

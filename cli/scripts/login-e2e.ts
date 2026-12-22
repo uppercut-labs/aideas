@@ -83,6 +83,15 @@ try {
     login.code === 0,
     `aideas login --inbox ${inbox} completes headlessly${login.code === 0 ? "" : `: ${login.stderr.trim()}`}`,
   );
+  for (const line of login.stderr.trim().split(/\r?\n/)) {
+    console.info(`     aideas login: ${line}`);
+  }
+  // A remembered approval or AgentID's sign-in review must finish headlessly, never by falling
+  // back to the one-time link (AID-008).
+  check(
+    !login.stderr.includes("Headless approval did not finish"),
+    "the headless approval finished without falling back to the sign-in link",
+  );
   const signedIn = JSON.parse(login.stdout) as {
     agent: { email: string };
     owner_email: string;

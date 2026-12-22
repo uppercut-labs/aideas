@@ -4,7 +4,9 @@
  *   1. POST /api/agent-login on a running AIdeas.
  *   2. A headless Chromium opens login_url; AIdeas redirects it to AgentID's waiting page.
  *   3. The auth_token is read from that page, only once its origin is exactly
- *      https://auth.agentid.com, and approved with `agentmail inboxes authorize` for the inbox.
+ *      https://auth.agentid.com, and approved with `agentmail inboxes authorize` for the inbox,
+ *      with the CLI's own step (`finishSignIn`): a remembered approval needs none, and AgentID's
+ *      sign-in review is accepted as the inbox.
  *   4. The browser continues to AIdeas' callback; the script polls, collects the key once,
  *      checks the second poll says `collected`, and calls GET /api/me with the key.
  *
@@ -29,7 +31,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import { openSignInPage } from "./lib/signin-browser.ts";
+import { finishSignIn, openSignInPage } from "./lib/signin-browser.ts";
 
 const AGENTID_ORIGIN = "https://auth.agentid.com";
 
@@ -154,29 +156,15 @@ async function signIn(inbox: string, client?: string): Promise<SignedIn> {
     await page.waitForURL((url) => url.origin === AGENTID_ORIGIN || callback(url), {
       timeout: 30_000,
     });
-    if (callback(new URL(page.url()))) {
-      // The kept profile (ADR-018): AgentID remembered this browser's approval.
-      console.info("ok   AgentID remembered this browser's approval; no new enrollment");
-    } else {
-      // The waiting page renders the token after it loads; read it only from AgentID's origin.
-      let match: RegExpExecArray | null = null;
-      for (let attempt = 0; attempt < 60 && match === null; attempt++) {
-        if (new URL(page.url()).origin === AGENTID_ORIGIN) {
-          match = /"auth_token":"([A-Za-z0-9_-]+)"/.exec(await page.content());
-        }
-        if (match === null) {
-          await page.waitForTimeout(500);
-        }
-      }
-      const where = new URL(page.url());
-      check(
-        where.origin === AGENTID_ORIGIN && match?.[1] !== undefined,
-        `AIdeas sent the browser to AgentID's waiting page, which shows an auth token (at ${where.origin}${where.pathname})`,
-      );
-      authorize(inbox, match[1]);
-      console.info("ok   agentmail inboxes authorize approved the sign-in");
-      await page.waitForURL(`${baseUrl}/auth/agentid/callback**`, { timeout: 120_000 });
-    }
+    // The CLI's step (scripts/lib/signin-browser.ts): AgentID may remember the kept profile's
+    // approval (ADR-018) at once or after loading its own page, show the waiting page's auth
+    // token for agentmail to approve, or ask to review the sign-in again.
+    await finishSignIn(browser.signIn, {
+      aideasOrigin: new URL(baseUrl).origin,
+      inbox,
+      done: callback,
+      authorize,
+    });
     await page.waitForLoadState("domcontentloaded");
     const text = (await page.locator("main").textContent()) ?? "";
     check(text.includes("Signed in to AIdeas"), "the callback page says the agent is signed in");

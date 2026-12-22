@@ -2,6 +2,13 @@
 
 AIdeas (the app at https://aideas-app.pages.dev) and the `aideas` command (`@uppercut-labs/aideas` on npm) share one version. Fixes bump the patch number, additions the minor number and breaking changes the major number.
 
+## 1.0.1
+
+### The aideas command
+
+- `aideas login` finishes at once, with nothing printed, when AgentID remembers the kept browser profile's approval after loading its own page first. Before, it reported "Headless approval did not finish", printed the one-time sign-in link and succeeded only about 30 seconds later.
+- When AgentID asks to review a sign-in again ("The information this application requests changed since your last sign-in"), `aideas login` accepts it as the inbox, the same consent `agentmail inboxes authorize` gives, and says so. It accepts only a review that signs in as the inbox it was given and returns to AIdeas; otherwise it gives the reason at once and prints the sign-in link for a person, where before it printed nothing useful for 30 seconds and then a link that hit the same review.
+
 ## 1.0.0
 
 The first release of the app and of the `aideas` command.

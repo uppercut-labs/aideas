@@ -9,10 +9,20 @@
  * inbox: `AIDEAS_BROWSER_PROFILE` when set (`off` for throwaway profiles), else the computer's
  * own `aideas` config directory. A profile opens in one browser at a time (its lock); a sign-in
  * that finds it in use gets a throwaway profile.
+ *
+ * Once the page reaches AgentID, the checks finish the sign-in with the CLI's own step
+ * (`completeAtAgentId` in cli/src/login.ts), so they handle a remembered approval and AgentID's
+ * sign-in review exactly as `aideas login` does.
  */
 import { type BrowserContext, chromium, type Page } from "playwright-core";
-import { lockProfile, ProfileInUseError } from "../../cli/src/browser.ts";
+import {
+  lockProfile,
+  ProfileInUseError,
+  type SignInPage,
+  signInPageFor,
+} from "../../cli/src/browser.ts";
 import { browserProfileDir, browserProfileRoot } from "../../cli/src/config.ts";
+import { AGENTID_ORIGIN, completeAtAgentId, type HeadlessOutcome } from "../../cli/src/login.ts";
 
 /**
  * The `AIDEAS_BROWSER_PROFILE` value to give a CLI the checks launch, so it shares their profiles
@@ -23,9 +33,13 @@ export function sharedProfileSetting(): string {
 }
 
 /** Opens a headless, muted page in `inbox`'s kept profile (or a throwaway one when turned off). */
-export async function openSignInPage(
-  inbox: string,
-): Promise<{ page: Page; profileDir: string | undefined; close: () => Promise<void> }> {
+export async function openSignInPage(inbox: string): Promise<{
+  page: Page;
+  /** The same page as the CLI drives it, for `finishSignIn`. */
+  signIn: SignInPage;
+  profileDir: string | undefined;
+  close: () => Promise<void>;
+}> {
   const options = { headless: true, args: ["--mute-audio"] };
   let profileDir = browserProfileDir(process.env, process.platform, inbox);
   let release: (() => Promise<void>) | undefined;
@@ -65,9 +79,49 @@ export async function openSignInPage(
   }
   try {
     const page = context.pages()[0] ?? (await context.newPage());
-    return { page, profileDir, close };
+    return { page, signIn: signInPageFor(page, close, profileDir ?? null), profileDir, close };
   } catch (error) {
     await close();
     throw error;
   }
+}
+
+/** What each way a sign-in finished prints as a passed check. */
+export function outcomeMessage(outcome: HeadlessOutcome, inbox: string): string {
+  switch (outcome) {
+    case "remembered":
+      return "AgentID remembered this browser's approval; no new enrollment";
+    case "approved":
+      return "agentmail inboxes authorize approved the sign-in";
+    case "reviewed":
+      return `AgentID asked to review the sign-in again; the browser accepted it as ${inbox}`;
+  }
+}
+
+/**
+ * Finishes a sign-in whose page has reached AgentID (or already left it for `done`), with the
+ * CLI's step: a remembered approval needs nothing, a waiting page's auth token goes to
+ * `authorize`, and AgentID's sign-in review is accepted as `inbox` when it returns to
+ * `aideasOrigin`. Prints how it finished.
+ */
+export async function finishSignIn(
+  signIn: SignInPage,
+  options: {
+    aideasOrigin: string;
+    inbox: string;
+    done: (url: URL) => boolean;
+    authorize: (inbox: string, authToken: string) => void;
+  },
+): Promise<HeadlessOutcome> {
+  const outcome = await completeAtAgentId(signIn, {
+    agentIdOrigin: AGENTID_ORIGIN,
+    aideasOrigin: options.aideasOrigin,
+    inbox: options.inbox,
+    done: options.done,
+    authorize: async (inbox, authToken) => {
+      options.authorize(inbox, authToken);
+    },
+  });
+  console.info(`ok   ${outcomeMessage(outcome, options.inbox)}`);
+  return outcome;
 }

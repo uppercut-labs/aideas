@@ -26,7 +26,7 @@ The pages are also checked at phone and desktop width, and the sign-in surfaces 
 
 ## Going public (owner approval first)
 
-Making the repository public and publishing to npm each need the owner's approval. With it, from the development repository:
+Making the repository public needs the owner's approval. With it, from the development repository:
 
 1. Make the CLI publishable (the one-line flip) and merge that commit to `main`, so the public copy and npm get the same `cli/package.json`:
 
@@ -56,15 +56,7 @@ Making the repository public and publishing to npm each need the owner's approva
    git push -u origin main v1.0.0
    ```
 
-4. Publish the CLI with the npm token in the environment only:
-
-   ```sh
-   printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > ../aideas-publish.npmrc
-   NODE_AUTH_TOKEN=<npm token> npm publish ./cli --access public --userconfig ../aideas-publish.npmrc
-   rm ../aideas-publish.npmrc
-   ```
-
-   The `.npmrc` holds only the `${NODE_AUTH_TOKEN}` reference, never the token. `npm publish` builds the CLI first (`prepack`).
+4. Publish to npm from the public repository, as in "Publishing to npm" below. The export carries `.github/workflows/publish.yml`, so the public repository already has the workflow. npm must trust that repository and workflow (package settings on npmjs.com, Trusted Publisher: GitHub Actions, `uppercut-labs/aideas`, workflow `publish.yml`).
 
 5. Check everything from outside:
 
@@ -74,6 +66,35 @@ Making the repository public and publishing to npm each need the owner's approva
 
    It checks that npm has the version, that `npx @uppercut-labs/aideas --version` prints it, that the public repository is public and holds no private file, and that production reports the version.
 
+## Publishing to npm
+
+npm takes the CLI from a GitHub release of the public repository, through trusted publishing (OIDC). No npm token exists and nobody approves the upload. `.github/workflows/publish.yml` does one thing: when a release is published, it uploads the `uppercut-labs-*.tgz` attached to it. It builds and tests nothing, so the tarball is built and checked here first.
+
+1. From the exported public folder (see "Later releases"), pack the CLI and check what `aideas --version` prints:
+
+   ```sh
+   npm ci
+   npm pack ./cli --pack-destination ..
+   ```
+
+   `prepack` builds the CLI first. The tarball is `uppercut-labs-aideas-<version>.tgz`; install it in an empty folder and check that `aideas --version` prints `<version>`.
+
+2. Publish a release of the public repository with the tarball attached. Its tag is the version with a leading `v`, and the workflow refuses a tarball whose version does not match the tag:
+
+   ```sh
+   GH_TOKEN=<token for uppercut-labs> gh release create v<version> ../uppercut-labs-aideas-<version>.tgz \
+     --repo uppercut-labs/aideas --title "AIdeas <version>" --notes "See CHANGELOG.md."
+   ```
+
+3. Wait for the "Publish to npm" run to finish, then check that npm serves the same bytes as the attached tarball:
+
+   ```sh
+   npm view @uppercut-labs/aideas@<version> dist.integrity
+   echo "sha512-$(openssl dgst -sha512 -binary ../uppercut-labs-aideas-<version>.tgz | openssl base64 -A)"
+   ```
+
+   The two lines match. Then run `npm run release -- verify`.
+
 ## Later releases
 
-Bump the version in the four places and add a CHANGELOG.md entry in the pull request. After it merges and the checks above pass, export into a clone of the public repository (replace its files with the export, keeping `.git`), commit "AIdeas <version>", tag `v<version>`, push, and publish the CLI as in step 4.
+Bump the version in the four places and add a CHANGELOG.md entry in the pull request. After it merges and the checks above pass, export into a clone of the public repository (replace its files with the export, keeping `.git`), commit "AIdeas <version>", tag `v<version>`, push both, and publish to npm as in "Publishing to npm".

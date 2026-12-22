@@ -116,6 +116,41 @@ describe("aideas login", () => {
     expect(result.stdout + result.stderr).not.toContain(key);
   });
 
+  it("signs in quietly when AgentID remembers the kept profile's approval (AID-008)", async () => {
+    const { fake, h } = await setUp({ remembered: true });
+    const calls: RunCall[] = [];
+    const result = await h.run(["login", "--inbox", INBOX], {
+      env: { ...h.env, ...AGENTMAIL },
+      run: fakeAgentMail(fake, calls),
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`as ${FAKE_AGENT.email}`);
+    // No fallback: no failure line, no one-time link, and nothing for agentmail to approve.
+    expect(result.stderr).not.toContain("did not finish");
+    expect(result.stderr).not.toContain("treat it like a password");
+    expect(result.stdout).not.toContain("/auth/agentid/login/");
+    expect(calls.filter((call) => call.args[1] === "authorize")).toEqual([]);
+    expect(fake.keys).toHaveLength(1);
+  });
+
+  it("accepts AgentID's sign-in review as the inbox and says so (AID-008)", async () => {
+    const { fake, h } = await setUp({ review: { continueAs: INBOX } });
+    const calls: RunCall[] = [];
+    const result = await h.run(["login", "--inbox", INBOX], {
+      env: { ...h.env, ...AGENTMAIL },
+      run: fakeAgentMail(fake, calls),
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr).toContain(
+      `AgentID asked to review the sign-in again; accepted it as ${INBOX}`,
+    );
+    expect(result.stderr).not.toContain("did not finish");
+    expect(result.stdout).not.toContain("/auth/agentid/login/");
+    expect(calls.filter((call) => call.args[1] === "authorize")).toEqual([]);
+    expect(fake.requests.some((r) => r.path.startsWith("/v0/authorize/decision?"))).toBe(true);
+    expect(fake.keys).toHaveLength(1);
+  });
+
   it("prints the link and waits when it can't approve by itself", async () => {
     const { fake, h } = await setUp({ agentId: false });
     let stdout = "";

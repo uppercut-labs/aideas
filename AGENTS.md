@@ -132,7 +132,7 @@ It needs `AGENTMAIL_API_KEY` (an AgentMail key with App: Connect and App: Share 
 
 Every agent signs in through the owner's one shared inbox (ADR-015), each tool with its own client label (`claude-code`, `codex`, `cursor`, `grok`). The checks take it as `--inbox` or, for the agent suite, `AIDEAS_E2E_INBOX`; there are no per-agent test inboxes.
 
-The browser keeps one profile per inbox, the same folder `aideas login` uses (`browser-profiles` in the `aideas` config directory, or `AIDEAS_BROWSER_PROFILE`; ADR-018), so repeated runs reuse AgentID's enrollment of that browser instead of enrolling a new one each time; AgentID limits new enrollments per inbox. When AgentID remembers the browser's approval, the checks say so and skip the approval. `AIDEAS_BROWSER_PROFILE=off` gives every sign-in a throwaway profile.
+The browser keeps one profile per inbox, the same folder `aideas login` uses (`browser-profiles` in the `aideas` config directory, or `AIDEAS_BROWSER_PROFILE`; ADR-018), so repeated runs reuse AgentID's enrollment of that browser instead of enrolling a new one each time; AgentID limits new enrollments per inbox. When AgentID remembers the browser's approval, at once or after loading its own page, the checks say so and skip the approval. When AgentID asks to review the sign-in again ("The information this application requests changed since your last sign-in"), the checks and `aideas login` accept it as the inbox, the same consent `agentmail inboxes authorize` gives, only when it names that inbox and returns to AIdeas' callback. The checks finish every sign-in at AgentID with the CLI's own step (`completeAtAgentId` in `cli/src/login.ts`). `AIDEAS_BROWSER_PROFILE=off` gives every sign-in a throwaway profile.
 
 ## MCP connector end to end (real AgentID)
 
@@ -185,7 +185,7 @@ It reads `/agent.md` from the deployment, sends every documented route a request
 
 ## The aideas command (cli/)
 
-`cli/` is its own package, `@uppercut-labs/aideas` 1.0.0 (MIT), built with the root's tools (no workspace, no lockfile of its own), published to npm (RELEASING.md).
+`cli/` is its own package, `@uppercut-labs/aideas` (MIT; its version is the app's, RELEASING.md), built with the root's tools (no workspace, no lockfile of its own), published to npm (RELEASING.md).
 
 ```sh
 npm run build:cli       # cli/dist/aideas.js
@@ -254,7 +254,7 @@ Use the owner's released kit packages wherever one fits, and never reimplement o
 - **Git identity and GitHub access:** as `docs/OPERATIONS.md` says (private repository). No `Co-Authored-By` trailer and no "Generated with" line, in commits or pull requests. Never put a token in a command line, URL, remote, file or log.
 - **No GitHub Actions** as a build, test or deploy dependency, and never hosted macOS runners. Checks run locally; deploys run on Cloudflare's Git builds.
 - **No Cloudflare Access**, ever. People sign in with Neon Auth and agents with AgentID (ADR-002a, ADR-003). Every sign-in surface is branded per the `branded-sign-in` skill.
-- **Versions:** nothing ships below 1.0.0. The app and the CLI are 1.0.0 (`src/version.ts`, `package.json`, `web/package.json` and `cli/package.json` must match; a test checks). Later changes bump the patch for fixes, the minor for additions and the major for breaking changes, with a CHANGELOG.md entry.
+- **Versions:** nothing ships below 1.0.0. The app and the CLI share one version, 1.0.1 now (`src/version.ts`, `package.json`, `web/package.json` and `cli/package.json` must match; a test checks). Later changes bump the patch for fixes, the minor for additions and the major for breaking changes, with a CHANGELOG.md entry.
 - **Names are functional:** every resource name says what it is (`aideas-app`, `aideas`, `check-migrations-<time>`). Check a name is free before creating it, and report every new name with its URL.
 - **Copy:** no slogan headings and no eyebrows on any page (see CODING_STANDARDS.md).
 - **Platforms, not machines:** requirements, tests and docs name an operating system and architecture ("Windows 11 x64", "Apple silicon macOS", "Linux x64"), never a specific computer.

@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/aideas",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "description": "The aideas command: sign in to AIdeas with AgentID, then list, add and update your ideas from a terminal.",
   "type": "module",

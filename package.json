@@ -1,6 +1,6 @@
 {
   "name": "aideas",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "license": "MIT",
   "description": "AIdeas: a person's ideas, kept up to date by any of their agents signed in with AgentID.",

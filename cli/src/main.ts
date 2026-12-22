@@ -269,13 +269,20 @@ async function login(ctx: Context, inboxFlag: string | undefined, asJson: boolea
     io.stderr(`Approving the sign-in for ${readiness.inbox} with agentmail...\n`);
     const profileDir = browserProfileDir(io.env, io.platform, readiness.inbox);
     try {
-      await approveHeadless(started.login_url, ctx.origin, readiness.inbox, {
+      const outcome = await approveHeadless(started.login_url, ctx.origin, readiness.inbox, {
         openBrowser: io.openBrowser,
         authorize: agentMailAuthorize(io.run, io.env),
         ...(profileDir === undefined ? {} : { profileDir }),
         ...(io.agentIdOrigin === undefined ? {} : { agentIdOrigin: io.agentIdOrigin }),
         ...(io.sleep === undefined ? {} : { sleep: io.sleep }),
       });
+      if (outcome === "reviewed") {
+        // The same consent agentmail gives with accept_disclosure; say so, since it was given here.
+        io.stderr(
+          `AgentID asked to review the sign-in again; accepted it as ${readiness.inbox}, as agentmail inboxes authorize does.
+`,
+        );
+      }
     } catch (error) {
       if (!(error instanceof LoginError)) {
         throw error;
